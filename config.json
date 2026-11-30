@@ -29,6 +29,18 @@
         "TelemetryIntervalSec": 2,
         "LowImpactFolders": ["0_consumo_basal", "5_bateria"]
     },
+    "Disco": {
+        "Drive": "C:\\",
+        "TamanhoArquivoGB": 8,
+        "Repeticoes": 5,
+        "DuracaoSeg": 10,
+        "WarmupSeg": 5,
+        "PausaRepeticaoSeg": 5,
+        "CooldownBlocoSeg": 60,
+        "ModoCache": "Su",
+        "BufferAleatorio": "16M",
+        "MargemLivreGB": 2
+    },
     "Rede": {
         "Rodadas": 10,
         "Aquecimento": 1,

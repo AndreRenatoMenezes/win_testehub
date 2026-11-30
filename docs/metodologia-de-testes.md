@@ -338,76 +338,79 @@ Um bloqueio do DLP durante a cópia fica registrado como aviso no log e não int
 
 ### 6.1 Objetivo
 
-Medir a velocidade de leitura e escrita sustentada do disco principal, avaliando o desempenho de I/O sob operações sequenciais com blocos grandes.
+Medir o desempenho completo do SSD principal no padrão **CrystalDiskMark** (leitura e escrita sequenciais e aleatórias 4K em diferentes profundidades de fila), coletando vazão (MB/s), IOPS, latência em cauda (média, p95, p99 e máx) e telemetria térmica/SMART sob carga sustentada.
 
-### 6.2 Ferramenta Utilizada
+### 6.2 Ferramentas Utilizadas
 
-- **Microsoft DiskSPD** (`diskspd.exe`) — ferramenta oficial da Microsoft para benchmarking de disco
-- **psutil** — para identificação do disco principal
+- **Microsoft DiskSPD v2.2.0** (`diskspd.exe`) — ferramenta oficial da Microsoft para benchmarking de disco (mesmo motor do CrystalDiskMark 8/9), executada com saída XML (`-Rxml`) e coleta de latência (`-L`)
+- **Storage CIM do Windows** (`Get-StorageReliabilityCounter` / `Get-PhysicalDisk`) — telemetria best-effort de modelo, barramento, temperatura e desgaste (SMART)
 
-### 6.3 Procedimento
+### 6.3 Perfis e Procedimento
+
+O teste executa **4 perfis padrão do CrystalDiskMark** na mesma ordem — primeiro todos os 4 blocos de **Leitura (`-w0`)**, depois todos os 4 blocos de **Escrita (`-w100`)**, totalizando **8 blocos × 5 repetições = 40 medições**:
+
+| Perfil | Bloco | Fila (`-o`) | Threads (`-t`) | Acesso | O que avalia |
+|--------|-------|-------------|----------------|--------|--------------|
+| `SEQ1M_Q8T1` | 1 MiB | 8 | 1 | Sequencial | Pico de largura de banda (transferências grandes/paralelas) |
+| `SEQ1M_Q1T1` | 1 MiB | 1 | 1 | Sequencial | Transferência sequencial simples (mantém compatibilidade com a métrica legada) |
+| `RND4K_Q32T1` | 4 KiB | 32 | 1 | Aleatório (`-r`) | Pico de IOPS sob múltiplas requisições simultâneas |
+| `RND4K_Q1T1` | 4 KiB | 1 | 1 | Aleatório (`-r`) | Responsividade real do sistema, abertura de apps e sensibilidade a EDR/antivírus |
 
 | Etapa | Descrição | Duração |
 |-------|-----------|---------|
-| 1 | Identificação do disco principal e espaço disponível | ~2s |
-| 2 | Início da bateria de testes | — |
-| 3 | **Leitura sequencial** — blocos de 1 MB em arquivo de 8 GB | 10 segundos |
-| 4 | **Escrita sequencial** — blocos de 1 MB em arquivo de 8 GB | 10 segundos |
-| 5 | **Intervalo** entre baterias | 60 segundos |
-| 6 | Repetição dos passos 3-5 por **10 baterias** | ~25 min total |
-| 7 | Cálculo de médias e geração de CSV | ~5s |
+| 1 | Limpeza de eventuais sobras, checagem de espaço livre (`tamanho + 2 GB`) e coleta SMART inicial | ~2s |
+| 2 | Criação única do arquivo de teste de **8 GB** com dados aleatórios incompressíveis | ~30–90s |
+| 3 | **Leitura** nos 4 perfis (`SEQ1M_Q8T1` → `SEQ1M_Q1T1` → `RND4K_Q32T1` → `RND4K_Q1T1`), 5 repetições cada (`5s` warmup + `10s` medição, `5s` entre repetições, `60s` cooldown entre blocos) | ~9,5 min |
+| 4 | **Escrita** nos mesmos 4 perfis com buffer aleatório `-Z16M` (5 repetições cada, mesmas pausas e cooldowns) | ~9,5 min |
+| 5 | Coleta SMART final, remoção garantida do arquivo de 8 GB e geração de CSVs + tabela resumo | ~5s |
+| **Total** | **8 blocos × 5 repetições (40 medições)** | **~20–22 min** |
 
-**Parâmetros do DiskSPD:**
+**Parâmetros padrão do DiskSPD (bloco `"Disco"` em `config.json`):**
 
-| Parâmetro | Valor |
-|-----------|-------|
-| Tamanho do bloco | 1 MB |
-| Tamanho do arquivo de teste | 8 GB |
-| Duração por operação | 10 segundos |
-| Tipo de I/O | Sequencial |
-| Número de baterias | 10 |
-| Intervalo entre baterias | 60 segundos |
+| Parâmetro | Valor padrão | Observação |
+|-----------|--------------|------------|
+| Tamanho do arquivo de teste | 8 GB | Criado 1x com dados aleatórios incompressíveis |
+| Repetições por perfil/operação | 5 | 40 medições no total |
+| Warmup / Medição | 5s / 10s | `-W5 -d10` |
+| Pausa entre repetições / Cooldown entre blocos | 5s / 60s | 7 cooldowns de 60s entre os 8 blocos |
+| Cache | `-Su` | Desabilita cache de software do Windows, mantém cache de hardware do SSD (padrão CrystalDiskMark) |
+| Dados de escrita / Seed | `-Z16M` / `-z` | Dados aleatórios incompressíveis + seed aleatória |
+| Parada segura | `Ctrl+Q` | Interrompe o `diskspd.exe`, sinaliza o Hub e remove o arquivo de 8 GB em `finally` |
 
 ### 6.4 Métricas Coletadas
 
-| Métrica | Unidade | Descrição |
-|---------|---------|-----------|
-| Velocidade de leitura (por bateria) | MB/s | Throughput de leitura sequencial |
-| Velocidade de escrita (por bateria) | MB/s | Throughput de escrita sequencial |
-| Média de leitura | MB/s | Média aritmética das 10 baterias |
-| Média de escrita | MB/s | Média aritmética das 10 baterias |
+| Grupo | Métricas | Unidade | Descrição |
+|-------|----------|---------|-----------|
+| **Vazão (por perfil × R/W)** | Mediana (destaque), Média, Mínima, Máxima, CV | MB/s e % | Throughput (MiB/s reportado pelo DiskSPD) e estabilidade entre repetições |
+| **IOPS (por perfil × R/W)** | IOPS Mediana, IOPS Máxima | IOPS | Operações por segundo — principal indicador nas cargas `RND4K` |
+| **Latência (por perfil × R/W)** | Média, p95, p99, Máx | µs | Latência de I/O em microssegundos; p95/p99 expõem travamentos e overhead de agentes |
+| **SMART / Temperatura** | Temp Inicial, Pico, Final, Desgaste, Horas ligado, Erros R/W | °C / % / h / un | Coleta best-effort (`N/A` quando o controlador ou permissão não expõe) |
+| **Compatibilidade legada** | `Leitura_Media`, `Escrita_Media`, `Leitura_Maxima`, `Leitura_Minima`, `Escrita_Maxima`, `Escrita_Minima` | MB/s | Mantidas no `disco.csv` mapeadas ao perfil `SEQ1M_Q1T1` |
 
-**Exemplo de saída CSV:**
-
-| Bateria | Leitura (MB/s) | Escrita (MB/s) |
-|---------|----------------|----------------|
-| 1 | 520.3 | 480.1 |
-| 2 | 518.7 | 478.5 |
-| ... | ... | ... |
-| 10 | 521.0 | 479.8 |
-| **Média** | **519.5** | **479.2** |
-
-> ![Exemplo CSV Disco](img/placeholder-csv-disco.png)  
-> *Insira aqui: screenshot de um CSV real gerado pelo teste de disco*
+**Saídas geradas em `2_disco/`:**
+- `disco.csv` — CSV temático do Hub (`Metrica,Valor,Unidade`) com todos os perfis, SMART e aliases legados
+- `resultado_validacao_disco_<timestamp>.csv` — CSV detalhado PT-BR (`;` e decimal `,`) com todas as 40 medições individuais
+- `teste_disco_<timestamp>.log` — log completo encerrado com tabela resumo estilo CrystalDiskMark (destacando **Mediana**, com **Máx** e **CV%** ao lado)
 
 ### 6.5 Critério de Aprovação
 
 | Condição | Resultado |
 |----------|-----------|
-| Todas as 10 baterias completadas e CSV gerado | **PASS** (exit code 0) |
-| Falha em qualquer bateria ou CSV não gerado | **FAIL** (exit code 1) |
+| Todos os 8 blocos (40 medições) concluídos, arquivo temporário limpo e `disco.csv` gerado | **PASS** (exit code 0) |
+| Espaço insuficiente, falha do `diskspd.exe`, XML inválido ou interrupção (`Ctrl+Q`) | **FAIL** (exit code 1) |
 
 ### 6.6 Como Interpretar os Valores `[Gestão]`
 
-Os valores de velocidade dependem do tipo de disco:
+Os valores de referência dependem do barramento e da classe do disco:
 
-| Tipo de disco | Leitura esperada | Escrita esperada |
-|---------------|------------------|------------------|
-| HDD (7200 RPM) | 100–200 MB/s | 80–160 MB/s |
-| SSD SATA | 400–550 MB/s | 300–520 MB/s |
-| SSD NVMe | 1500–7000 MB/s | 1000–5000 MB/s |
+| Tipo de disco | `SEQ1M Q8T1` (R / W) | `RND4K Q1T1` (R / W) | Latência p99 `RND4K Q1T1` |
+|---------------|----------------------|----------------------|---------------------------|
+| SSD SATA | 450–560 / 350–520 MB/s | 25–45 / 60–120 MB/s | 150–600 µs |
+| SSD NVMe PCIe 3.0 | 1800–3500 / 1200–3000 MB/s | 40–70 / 120–250 MB/s | 60–250 µs |
+| SSD NVMe PCIe 4.0 | 3500–7000 / 2500–6000 MB/s | 55–95 / 150–350 MB/s | 40–180 µs |
 
-Valores **significativamente abaixo** do esperado para o tipo de disco podem indicar: disco com defeito, driver desatualizado, superaquecimento, ou fragmentação excessiva (HDD).
+- **Queda forte em `RND4K Q1T1` ou salto na latência p99** (mesmo com sequencial normal) costuma apontar impacto de **antivírus/EDR**, criptografia ou filtro de sistema de arquivos.
+- **CV% alto ou queda progressiva nas escritas** acompanhada de **Temp Pico elevada** (> 70 °C) indica **thermal throttling** ou saturação do cache SLC do SSD.
 
 ### 6.7 Variante DLP/USB `[Técnico]`
 
@@ -1012,6 +1015,7 @@ Execucoes/
         │   ├── ciclos_libreoffice.csv
         │   └── dlp_usb/                         ← variante 1-1 (mesma estrutura, com cpu_memoria_dlp.csv)
         ├── 2_disco/                             ← evidências do teste de disco
+        │   ├── teste_disco_*.log
         │   ├── resultado_validacao_disco_*.csv
         │   ├── disco.csv
         │   └── resultado_validacao_usb_*.csv, teste_usb_nativo_*.log, disco_usb.csv  ← variante 2-1

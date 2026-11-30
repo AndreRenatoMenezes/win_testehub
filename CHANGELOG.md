@@ -8,6 +8,7 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e 
 
 ### Adicionado
 
+- **Benchmark completo de SSD no padrão CrystalDiskMark (`2_teste_disco.py`):** evolui o Módulo 2 para medir 4 perfis de I/O (`SEQ1M Q8T1`, `SEQ1M Q1T1`, `RND4K Q32T1` e `RND4K Q1T1`) em leitura e escrita (8 blocos × 5 repetições em arquivo único de 8 GB com dados aleatórios incompressíveis, `-Su`, `-Z16M`, `-z`, `-L` e parse XML `-Rxml`), coletando MB/s, IOPS, latência (média, p95, p99 e máx) e telemetria SMART/temperatura (best-effort via Storage CIM do Windows). Inclui tabela resumo estilo CrystalDiskMark destacando a mediana, aliases legados no `disco.csv`, parada segura (`Ctrl+Q` / `HUB_STOP_FILE`), bloco `Disco` no `config.json`, biblioteca pura `Testes/_lib/disco_calc.py` e testes de regressão em `.github/scripts/test_disco.py`.
 - **Teste de rede unificado (`3_teste_rede.py`):** o speedtest interno e o fast.com são medidos no mesmo teste, em rodadas intercaladas (10 de cada + 1 de aquecimento, configurável no bloco `Rede` do `config.json` ou com `HUB_REDE_RODADAS`). O resultado por fonte é a **mediana**, com P25, P75, CV % e `Estavel` (CV do download e do upload até 10%). Uma fonte fora do ar (URL não configurada, fast.com bloqueado, 3 falhas seguidas) vira **aviso**: o teste passa quando pelo menos uma fonte tem 8 ou mais rodadas válidas.
 - **Menos variação na medição de rede:**
   - o interno espera o fim real do speedtest ("All done"), e não mais 60 s fixos;
