@@ -931,13 +931,60 @@ li {
 <div class="section">
 <h2 id="6-módulo-2--disco">6. Módulo 2 — Disco</h2>
 <h3 id="61-objetivo">6.1 Objetivo</h3>
-<p>Medir a velocidade de leitura e escrita sustentada do disco principal, avaliando o desempenho de I/O sob operações sequenciais com blocos grandes.</p>
-<h3 id="62-ferramenta-utilizada">6.2 Ferramenta Utilizada</h3>
+<p>Medir o desempenho completo do SSD principal no padrão <strong>CrystalDiskMark</strong> (leitura e escrita sequenciais e aleatórias 4K em diferentes profundidades de fila), coletando vazão (MB/s), IOPS, latência em cauda (média, p95, p99 e máx) e telemetria térmica/SMART sob carga sustentada.</p>
+<h3 id="62-ferramentas-utilizadas">6.2 Ferramentas Utilizadas</h3>
 <ul>
-<li><strong>Microsoft DiskSPD</strong> (<code>diskspd.exe</code>) — ferramenta oficial da Microsoft para benchmarking de disco</li>
-<li><strong>psutil</strong> — para identificação do disco principal</li>
+<li><strong>Microsoft DiskSPD v2.2.0</strong> (<code>diskspd.exe</code>) — ferramenta oficial da Microsoft para benchmarking de disco (mesmo motor do CrystalDiskMark 8/9), executada com saída XML (<code>-Rxml</code>) e coleta de latência (<code>-L</code>)</li>
+<li><strong>Storage CIM do Windows</strong> (<code>Get-StorageReliabilityCounter</code> / <code>Get-PhysicalDisk</code>) — telemetria best-effort de modelo, barramento, temperatura e desgaste (SMART)</li>
 </ul>
-<h3 id="63-procedimento">6.3 Procedimento</h3>
+<h3 id="63-perfis-e-procedimento">6.3 Perfis e Procedimento</h3>
+<p>O teste executa <strong>4 perfis padrão do CrystalDiskMark</strong> na mesma ordem — primeiro todos os 4 blocos de <strong>Leitura (<code>-w0</code>)</strong>, depois todos os 4 blocos de <strong>Escrita (<code>-w100</code>)</strong>, totalizando <strong>8 blocos × 5 repetições = 40 medições</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Perfil</th>
+<th>Bloco</th>
+<th>Fila (<code>-o</code>)</th>
+<th>Threads (<code>-t</code>)</th>
+<th>Acesso</th>
+<th>O que avalia</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SEQ1M_Q8T1</code></td>
+<td>1 MiB</td>
+<td>8</td>
+<td>1</td>
+<td>Sequencial</td>
+<td>Pico de largura de banda (transferências grandes/paralelas)</td>
+</tr>
+<tr>
+<td><code>SEQ1M_Q1T1</code></td>
+<td>1 MiB</td>
+<td>1</td>
+<td>1</td>
+<td>Sequencial</td>
+<td>Transferência sequencial simples (mantém compatibilidade com a métrica legada)</td>
+</tr>
+<tr>
+<td><code>RND4K_Q32T1</code></td>
+<td>4 KiB</td>
+<td>32</td>
+<td>1</td>
+<td>Aleatório (<code>-r</code>)</td>
+<td>Pico de IOPS sob múltiplas requisições simultâneas</td>
+</tr>
+<tr>
+<td><code>RND4K_Q1T1</code></td>
+<td>4 KiB</td>
+<td>1</td>
+<td>1</td>
+<td>Aleatório (<code>-r</code>)</td>
+<td>Responsividade real do sistema, abertura de apps e sensibilidade a EDR/antivírus</td>
+</tr>
+</tbody>
+</table>
 <table>
 <thead>
 <tr>
@@ -949,73 +996,80 @@ li {
 <tbody>
 <tr>
 <td>1</td>
-<td>Identificação do disco principal e espaço disponível</td>
+<td>Limpeza de eventuais sobras, checagem de espaço livre (<code>tamanho + 2 GB</code>) e coleta SMART inicial</td>
 <td>~2s</td>
 </tr>
 <tr>
 <td>2</td>
-<td>Início da bateria de testes</td>
-<td>—</td>
+<td>Criação única do arquivo de teste de <strong>8 GB</strong> com dados aleatórios incompressíveis</td>
+<td>~30–90s</td>
 </tr>
 <tr>
 <td>3</td>
-<td><strong>Leitura sequencial</strong> — blocos de 1 MB em arquivo de 8 GB</td>
-<td>10 segundos</td>
+<td><strong>Leitura</strong> nos 4 perfis (<code>SEQ1M_Q8T1</code> → <code>SEQ1M_Q1T1</code> → <code>RND4K_Q32T1</code> → <code>RND4K_Q1T1</code>), 5 repetições cada (<code>5s</code> warmup + <code>10s</code> medição, <code>5s</code> entre repetições, <code>60s</code> cooldown entre blocos)</td>
+<td>~9,5 min</td>
 </tr>
 <tr>
 <td>4</td>
-<td><strong>Escrita sequencial</strong> — blocos de 1 MB em arquivo de 8 GB</td>
-<td>10 segundos</td>
+<td><strong>Escrita</strong> nos mesmos 4 perfis com buffer aleatório <code>-Z16M</code> (5 repetições cada, mesmas pausas e cooldowns)</td>
+<td>~9,5 min</td>
 </tr>
 <tr>
 <td>5</td>
-<td><strong>Intervalo</strong> entre baterias</td>
-<td>60 segundos</td>
-</tr>
-<tr>
-<td>6</td>
-<td>Repetição dos passos 3-5 por <strong>10 baterias</strong></td>
-<td>~25 min total</td>
-</tr>
-<tr>
-<td>7</td>
-<td>Cálculo de médias e geração de CSV</td>
+<td>Coleta SMART final, remoção garantida do arquivo de 8 GB e geração de CSVs + tabela resumo</td>
 <td>~5s</td>
+</tr>
+<tr>
+<td><strong>Total</strong></td>
+<td><strong>8 blocos × 5 repetições (40 medições)</strong></td>
+<td><strong>~20–22 min</strong></td>
 </tr>
 </tbody>
 </table>
-<p><strong>Parâmetros do DiskSPD:</strong></p>
+<p><strong>Parâmetros padrão do DiskSPD (bloco <code>"Disco"</code> em <code>config.json</code>):</strong></p>
 <table>
 <thead>
 <tr>
 <th>Parâmetro</th>
-<th>Valor</th>
+<th>Valor padrão</th>
+<th>Observação</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Tamanho do bloco</td>
-<td>1 MB</td>
-</tr>
-<tr>
 <td>Tamanho do arquivo de teste</td>
 <td>8 GB</td>
+<td>Criado 1x com dados aleatórios incompressíveis</td>
 </tr>
 <tr>
-<td>Duração por operação</td>
-<td>10 segundos</td>
+<td>Repetições por perfil/operação</td>
+<td>5</td>
+<td>40 medições no total</td>
 </tr>
 <tr>
-<td>Tipo de I/O</td>
-<td>Sequencial</td>
+<td>Warmup / Medição</td>
+<td>5s / 10s</td>
+<td><code>-W5 -d10</code></td>
 </tr>
 <tr>
-<td>Número de baterias</td>
-<td>10</td>
+<td>Pausa entre repetições / Cooldown entre blocos</td>
+<td>5s / 60s</td>
+<td>7 cooldowns de 60s entre os 8 blocos</td>
 </tr>
 <tr>
-<td>Intervalo entre baterias</td>
-<td>60 segundos</td>
+<td>Cache</td>
+<td><code>-Su</code></td>
+<td>Desabilita cache de software do Windows, mantém cache de hardware do SSD (padrão CrystalDiskMark)</td>
+</tr>
+<tr>
+<td>Dados de escrita / Seed</td>
+<td><code>-Z16M</code> / <code>-z</code></td>
+<td>Dados aleatórios incompressíveis + seed aleatória</td>
+</tr>
+<tr>
+<td>Parada segura</td>
+<td><code>Ctrl+Q</code></td>
+<td>Interrompe o <code>diskspd.exe</code>, sinaliza o Hub e remove o arquivo de 8 GB em <code>finally</code></td>
 </tr>
 </tbody>
 </table>
@@ -1023,72 +1077,49 @@ li {
 <table>
 <thead>
 <tr>
-<th>Métrica</th>
+<th>Grupo</th>
+<th>Métricas</th>
 <th>Unidade</th>
 <th>Descrição</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Velocidade de leitura (por bateria)</td>
-<td>MB/s</td>
-<td>Throughput de leitura sequencial</td>
+<td><strong>Vazão (por perfil × R/W)</strong></td>
+<td>Mediana (destaque), Média, Mínima, Máxima, CV</td>
+<td>MB/s e %</td>
+<td>Throughput (MiB/s reportado pelo DiskSPD) e estabilidade entre repetições</td>
 </tr>
 <tr>
-<td>Velocidade de escrita (por bateria)</td>
-<td>MB/s</td>
-<td>Throughput de escrita sequencial</td>
+<td><strong>IOPS (por perfil × R/W)</strong></td>
+<td>IOPS Mediana, IOPS Máxima</td>
+<td>IOPS</td>
+<td>Operações por segundo — principal indicador nas cargas <code>RND4K</code></td>
 </tr>
 <tr>
-<td>Média de leitura</td>
-<td>MB/s</td>
-<td>Média aritmética das 10 baterias</td>
+<td><strong>Latência (por perfil × R/W)</strong></td>
+<td>Média, p95, p99, Máx</td>
+<td>µs</td>
+<td>Latência de I/O em microssegundos; p95/p99 expõem travamentos e overhead de agentes</td>
 </tr>
 <tr>
-<td>Média de escrita</td>
+<td><strong>SMART / Temperatura</strong></td>
+<td>Temp Inicial, Pico, Final, Desgaste, Horas ligado, Erros R/W</td>
+<td>°C / % / h / un</td>
+<td>Coleta best-effort (<code>N/A</code> quando o controlador ou permissão não expõe)</td>
+</tr>
+<tr>
+<td><strong>Compatibilidade legada</strong></td>
+<td><code>Leitura_Media</code>, <code>Escrita_Media</code>, <code>Leitura_Maxima</code>, <code>Leitura_Minima</code>, <code>Escrita_Maxima</code>, <code>Escrita_Minima</code></td>
 <td>MB/s</td>
-<td>Média aritmética das 10 baterias</td>
+<td>Mantidas no <code>disco.csv</code> mapeadas ao perfil <code>SEQ1M_Q1T1</code></td>
 </tr>
 </tbody>
 </table>
-<p><strong>Exemplo de saída CSV:</strong></p>
-<table>
-<thead>
-<tr>
-<th>Bateria</th>
-<th>Leitura (MB/s)</th>
-<th>Escrita (MB/s)</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>1</td>
-<td>520.3</td>
-<td>480.1</td>
-</tr>
-<tr>
-<td>2</td>
-<td>518.7</td>
-<td>478.5</td>
-</tr>
-<tr>
-<td>...</td>
-<td>...</td>
-<td>...</td>
-</tr>
-<tr>
-<td>10</td>
-<td>521.0</td>
-<td>479.8</td>
-</tr>
-<tr>
-<td><strong>Média</strong></td>
-<td><strong>519.5</strong></td>
-<td><strong>479.2</strong></td>
-</tr>
-</tbody>
-</table>
-<div class="img-placeholder"><span class="icon">&#128247;</span><strong>Insira aqui:</strong> screenshot de um CSV real gerado pelo teste de disco<br><em>Salvar como: img/placeholder-csv-disco.png</em></div>
+<p><strong>Saídas geradas em <code>2_disco/</code>:</strong>
+- <code>disco.csv</code> — CSV temático do Hub (<code>Metrica,Valor,Unidade</code>) com todos os perfis, SMART e aliases legados
+- <code>resultado_validacao_disco_&lt;timestamp&gt;.csv</code> — CSV detalhado PT-BR (<code>;</code> e decimal <code>,</code>) com todas as 40 medições individuais
+- <code>teste_disco_&lt;timestamp&gt;.log</code> — log completo encerrado com tabela resumo estilo CrystalDiskMark (destacando <strong>Mediana</strong>, com <strong>Máx</strong> e <strong>CV%</strong> ao lado)</p>
 <h3 id="65-critério-de-aprovação">6.5 Critério de Aprovação</h3>
 <table>
 <thead>
@@ -1099,44 +1130,51 @@ li {
 </thead>
 <tbody>
 <tr>
-<td>Todas as 10 baterias completadas e CSV gerado</td>
+<td>Todos os 8 blocos (40 medições) concluídos, arquivo temporário limpo e <code>disco.csv</code> gerado</td>
 <td><span class="badge badge-pass">PASS</span> (exit code 0)</td>
 </tr>
 <tr>
-<td>Falha em qualquer bateria ou CSV não gerado</td>
+<td>Espaço insuficiente, falha do <code>diskspd.exe</code>, XML inválido ou interrupção (<code>Ctrl+Q</code>)</td>
 <td><span class="badge badge-fail">FAIL</span> (exit code 1)</td>
 </tr>
 </tbody>
 </table>
 <h3 id="66-como-interpretar-os-valores-gestão">6.6 Como Interpretar os Valores <span class="tag tag-gestao">Gestão</span></h3>
-<p>Os valores de velocidade dependem do tipo de disco:</p>
+<p>Os valores de referência dependem do barramento e da classe do disco:</p>
 <table>
 <thead>
 <tr>
 <th>Tipo de disco</th>
-<th>Leitura esperada</th>
-<th>Escrita esperada</th>
+<th><code>SEQ1M Q8T1</code> (R / W)</th>
+<th><code>RND4K Q1T1</code> (R / W)</th>
+<th>Latência p99 <code>RND4K Q1T1</code></th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>HDD (7200 RPM)</td>
-<td>100–200 MB/s</td>
-<td>80–160 MB/s</td>
-</tr>
-<tr>
 <td>SSD SATA</td>
-<td>400–550 MB/s</td>
-<td>300–520 MB/s</td>
+<td>450–560 / 350–520 MB/s</td>
+<td>25–45 / 60–120 MB/s</td>
+<td>150–600 µs</td>
 </tr>
 <tr>
-<td>SSD NVMe</td>
-<td>1500–7000 MB/s</td>
-<td>1000–5000 MB/s</td>
+<td>SSD NVMe PCIe 3.0</td>
+<td>1800–3500 / 1200–3000 MB/s</td>
+<td>40–70 / 120–250 MB/s</td>
+<td>60–250 µs</td>
+</tr>
+<tr>
+<td>SSD NVMe PCIe 4.0</td>
+<td>3500–7000 / 2500–6000 MB/s</td>
+<td>55–95 / 150–350 MB/s</td>
+<td>40–180 µs</td>
 </tr>
 </tbody>
 </table>
-<p>Valores <strong>significativamente abaixo</strong> do esperado para o tipo de disco podem indicar: disco com defeito, driver desatualizado, superaquecimento, ou fragmentação excessiva (HDD).</p>
+<ul>
+<li><strong>Queda forte em <code>RND4K Q1T1</code> ou salto na latência p99</strong> (mesmo com sequencial normal) costuma apontar impacto de <strong>antivírus/EDR</strong>, criptografia ou filtro de sistema de arquivos.</li>
+<li><strong>CV% alto ou queda progressiva nas escritas</strong> acompanhada de <strong>Temp Pico elevada</strong> (&gt; 70 °C) indica <strong>thermal throttling</strong> ou saturação do cache SLC do SSD.</li>
+</ul>
 <h3 id="67-variante-dlpusb-técnico">6.7 Variante DLP/USB <span class="tag tag-tecnico">Técnico</span></h3>
 <p>O script <code>2-1_teste_disco_dlp.py</code> mede a velocidade de escrita e leitura num pendrive com o <strong>agente de DLP</strong> ativo, usando cópia nativa de arquivos (sem o DiskSPD). Ele aparece no menu na seção <strong>Disco</strong> e exige um pendrive montado em <code>E:\</code> (configurável em <code>USB_DRIVE</code>, no topo do script).</p>
 <table>
@@ -2487,6 +2525,7 @@ li {
         │   ├── ciclos_libreoffice.csv
         │   └── dlp_usb/                         ← variante 1-1 (mesma estrutura, com cpu_memoria_dlp.csv)
         ├── 2_disco/                             ← evidências do teste de disco
+        │   ├── teste_disco_*.log
         │   ├── resultado_validacao_disco_*.csv
         │   ├── disco.csv
         │   └── resultado_validacao_usb_*.csv, teste_usb_nativo_*.log, disco_usb.csv  ← variante 2-1
