@@ -172,10 +172,22 @@ jobs:
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File .github\scripts\Test-LiteralPath.ps1
           exit $LASTEXITCODE
 
+      - name: Teste de regressão do Setup 3 (WPT / WPA multiusuário)
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .github\scripts\Test-Setup3Wpt.ps1
+          exit $LASTEXITCODE
+
       - name: Teste de regressão do Setup 7 (verificação do instalador oficial)
         shell: pwsh
         run: |
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File .github\scripts\Test-Setup7Verificacao.ps1
+          exit $LASTEXITCODE
+
+      - name: Teste de regressão do Setup 10 (Podman multiusuário e MSI oficial)
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .github\scripts\Test-Setup10Podman.ps1
           exit $LASTEXITCODE
 
       - name: PSScriptAnalyzer (severidade Error)
